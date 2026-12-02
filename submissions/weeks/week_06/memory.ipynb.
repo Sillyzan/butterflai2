@@ -3131,7 +3131,7 @@
     },
     {
       "cell_type": "code",
-      "execution_count": null,
+      "execution_count": 56,
       "id": "6a3d8d84",
       "metadata": {
         "lines_to_next_cell": 1,
@@ -3139,7 +3139,7 @@
       },
       "outputs": [],
       "source": [
-        "raise NotImplementedError(\"Task 58: Fit the eight coefficients, and the count-matching identity they change\")\n",
+        "#raise NotImplementedError(\"Task 58: Fit the eight coefficients, and the count-matching identity they change\")\n",
         "# Reference workflow:\n",
         "#   1. `beta_of` is one division by `CHANNEL_MASS`, which Section 2's markdown defines. Fitting in\n",
         "#      offspring units is what makes the branching ratio the sum of the fitted vector.\n",
@@ -3161,7 +3161,7 @@
     },
     {
       "cell_type": "code",
-      "execution_count": null,
+      "execution_count": 60,
       "id": "33d6959e",
       "metadata": {
         "lines_to_next_cell": 0,
@@ -3169,18 +3169,80 @@
       },
       "outputs": [],
       "source": [
-        "# Put your code for Task 58 here"
+        "# Put your code for Task 58 here\n",
+        "NU_START = 1.0e-3\n",
+        "\n",
+        "def beta_of(nu):\n",
+        "    return np.asarray(nu, dtype=float) / CHANNEL_MASS\n",
+        "\n",
+        "def solve_c_history(n_total, unit_int, a_beta):\n",
+        "    remaining = n_total - a_beta\n",
+        "    if remaining <= 0.0 or unit_int <= 0.0:\n",
+        "        return np.nan\n",
+        "    return remaining / unit_int\n",
+        "\n",
+        "def nu_from_z(z, free, cap):\n",
+        "    nu = np.zeros(N_CHANNELS)\n",
+        "    if len(free) == 0:\n",
+        "        return nu\n",
+        "    weights = np.exp(np.clip(z, -60.0, 60.0))\n",
+        "    nu[free] = cap*weights / (1 + weights.sum())\n",
+        "    return nu\n",
+        "\n",
+        "def z_from_nu(nu, free, cap):\n",
+        "    nu_free = np.maximum(np.asarray(nu, dtype=float)[list(free)], NU_START)\n",
+        "    return np.log(cap * nu_free / (cap - nu_free))\n",
+        "\n",
+        "def fit_nu(unit_at, unit_int, H_all, A_all, n_total, nu_start=None, nu_max=None,\n",
+        "           channels=ALL_CHANNELS):\n",
+        "    \"\"\"Fit nu with c re-solved by count matching for every candidate. Returns (nu, log L).\"\"\"\n",
+        "    free = list(channels)\n",
+        "    cap = N_CAP if nu_max is None else nu_max\n",
+        "    if not free:\n",
+        "        c = solve_c_history(n_total, unit_int, 0.0)\n",
+        "        return np.zeros(N_CHANNELS), float(np.sum(np.log(c * unit_at)) - n_total)\n",
+        "    start = (np.full(N_CHANNELS, NU_START) if nu_start is None\n",
+        "             else np.asarray(nu_start, dtype=float))\n",
+        "\n",
+        "    def objective(z):\n",
+        "        nu = nu_from_z(z, free, cap)\n",
+        "        beta = beta_of(nu)\n",
+        "        c = solve_c_history(n_total, unit_int, float(A_all @ beta))\n",
+        "        if not np.isfinite(c) or c <= 0.0:\n",
+        "            return 1e12\n",
+        "        rate = c * unit_at + H_all @ beta\n",
+        "        if not np.all(np.isfinite(rate)) or np.any(rate <= 0.0):\n",
+        "            return 1e12\n",
+        "        # the integral term is n_total for every candidate, so it is left out here\n",
+        "        return -float(np.sum(np.log(rate)))\n",
+        "\n",
+        "    out = minimize(objective, z_from_nu(start, free, cap), method=\"L-BFGS-B\",\n",
+        "                   options=dict(maxiter=400))\n",
+        "    nu = nu_from_z(out.x, free, cap)\n",
+        "    return nu, float(-out.fun - n_total)"
       ]
     },
     {
       "cell_type": "code",
-      "execution_count": null,
+      "execution_count": 62,
       "id": "09c8c714",
       "metadata": {
         "lines_to_next_cell": 1,
-        "id": "09c8c714"
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "09c8c714",
+        "outputId": "afd8ea1d-f7c7-41d1-d265-36141ae4a171"
       },
-      "outputs": [],
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "parametric history fit ready · one more block in Week 4's sweep · `c` re-solved every time\n"
+          ]
+        }
+      ],
       "source": [
         "# Given: the parametric arm's fit. This is Week 4's `fit_pooled_v2` with one more block in the same\n",
         "# block-coordinate sweep — history, then the shared block, then each wing's own amplitude, then `c` —\n",
@@ -3303,13 +3365,25 @@
     },
     {
       "cell_type": "code",
-      "execution_count": null,
+      "execution_count": 63,
       "id": "f62adba3",
       "metadata": {
         "lines_to_next_cell": 0,
-        "id": "f62adba3"
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "f62adba3",
+        "outputId": "10003b2f-0d32-42ac-c02b-6d6f8b9159d8"
       },
-      "outputs": [],
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "neural history arm ready · 8 parameters added to Week 5's module, the field untouched\n"
+          ]
+        }
+      ],
       "source": [
         "# Given: the neural arm. Eight parameters on top of Week 5's module and nothing else moves — the network\n",
         "# still sees (|lat|, s, conditioning) and nothing about the past, because the history term is additive in\n",
@@ -3400,12 +3474,24 @@
     },
     {
       "cell_type": "code",
-      "execution_count": null,
+      "execution_count": 64,
       "id": "ea68e3b9",
       "metadata": {
-        "id": "ea68e3b9"
+        "colab": {
+          "base_uri": "https://localhost:8080/"
+        },
+        "id": "ea68e3b9",
+        "outputId": "0e5d8757-f6c3-4bc0-f303-1d7221fe341b"
       },
-      "outputs": [],
+      "outputs": [
+        {
+          "output_type": "stream",
+          "name": "stdout",
+          "text": [
+            "time rescaling with history · base on S_MESH (1.55 d), history in closed form\n"
+          ]
+        }
+      ],
       "source": [
         "# Given: the time-rescaling machinery, with the history term's compensator in closed form. Week 2's\n",
         "# `rescaled_gaps` integrates the marginal rate on `S_MESH`, whose spacing is 1.55 days — still coarser\n",
@@ -3467,7 +3553,7 @@
     },
     {
       "cell_type": "code",
-      "execution_count": null,
+      "execution_count": 65,
       "id": "caefa4ab",
       "metadata": {
         "lines_to_next_cell": 1,
